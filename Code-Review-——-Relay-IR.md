@@ -250,10 +250,40 @@ In this paradigm, knowing all values are tensors allows compiler writers to desi
 - https://github.com/dmlc/tvm/blob/master/include/tvm/relay/type.h
 
 # Traverse Function(Graph) in Relay
+> For nnvm index graph, we can easily fetch input index, attrs, ..., of each node. The way I can figure out for similar task in Relay is to use ir_pass.post_order_visit. I have two questions:
+
+> I can create a dictionary to record index information for each nodes. How can I fetch attrs for CalNode?
+> What is TupleGetItemNode for? In resnet50 expr, all TupleGetItemNodes just pick index 0. If a TupleGetItemNode is an input node of a CallNode, can I replace this TupleGetItemNode with the node selected by it?
+> Or is there an easier way to do this?
+
+For normal traversal, we can use post order visit. Since relay's Node is part of TVM's node system, you can access all the field, do you can directly do call_node.attrs to get the attribute, and do attrs.field_name to get the corresponding value.
+
+The TupleGetItemNode is make for calls with multiple output, this is one difference between NNVMv1 and relay. NNVMv1 assumes every op have multiple output. Every op in relay has a single output, but that output can be a tuple, then we can use TupleGetItem to get the specific field of the tuple
+
+# How does Relay handle while loop
 - https://discuss.tvm.ai/t/how-does-relay-handle-while-loop/832/5
+- Our previous front-end layer supported translating forms of loops directly into the IR, and I plan on adding some helpers to IR builder for building loops.
+
+- The only thing that we can’t support currently is typing changing updates to a variable i.e if you start with a variable of type x : Tensor<(10, 5, 5), f32> you can’t say assign y : Tesnor<(5), f32> to it.
+
+- EDIT:
+- I noticed that the cases are flipped in the example program (which is only used for testing type checking):
+```python
+       def f(n: i32, data: f32) -> f32 {
+          if (n == 0) {
+              return data;
+          } else {
+              return f(n - 1, log(data));
+          }
+       }
+       # Main
+       f(2, 10000);
+```
 
 # 训练和自动微分的社区状态
 - https://discuss.tvm.ai/t/status-of-gradients-and-training-in-relay/1195
+
+We have a new version of it that has a more flexible method for ad over Relay programs, but the branch needs to be polished enough to be upstreamed to the TVM repository. We have been focused on inference but could prioritize upstreaming it. Let me sync with the other people working on Relay and get back to you.
 
 # Auto Diff
 - auto diff 已经提交RFC，代码还没有提交
