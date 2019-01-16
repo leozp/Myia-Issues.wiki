@@ -83,10 +83,6 @@ standard_pipeline = PipelineDefinition(
 - 支持 debug 和 nnvm 两种模式
 - nnvm 模式可选取 CPU 和 GPU
 
-## nnvm compile静态分析
-![静态图](image/myia-nnvm-flow.png)
-- step_wrap_primitives: Graph封装
-
 ### SplitGraph
 ```python
 class SplitGraph(PipelineStep):
@@ -119,20 +115,56 @@ class CompileGraph(PipelineStep):
 
     """
 ```
+指令集：
+- ref: 获取Node值的的栈索引，
+  - 如果是常量图，生成指令 add_instr('push_graph', node.value)
+  - 其他情况，生成指令 add_instr('push', node.value)
+- dup: 确保节点值在堆栈顶，生成指令 add_instr('dup', self.ref(node))
+- external: 切分为Apply节点list，生成指令 add_instr('external', run, args)
+- return_: 切分为Apply节点，若输入是常量，
+  - 生成指令 add_instr('return', self.ref(split.inputs[1]), self.height)
+- partial: 切分为Apply节点，若输入是常量，
+  - 生成指令 add_instr('partial', self.ref(split.inputs[1]), *tuple(self.ref(inp) for inp in split.inputs[2:]))
+- switch: 切分为Apply节点，若输入是常量，
+  - 生成指令 add_instr('switch', self.ref(split.inputs[1]),self.ref(split.inputs[2]),self.ref(split.inputs[3]))
+- make_tuple: 切分为Apply节点，若输入是常量，
+  - 生成指令 add_instr('tuple', *[self.ref(i) for i in split.inputs[1:]])
+- tailcall: 切分为Apply节点，若输入不是常量，且为graph.output，
+  - 生成指令 add_instr('tailcall', self.ref(fn), self.height,len(split.inputs[1:]))
+- call: 切分为Apply节点，若输入不是常量，且不为graph.output，
+  - 生成指令 add_instr('call', self.ref(fn))
+- pad_stack: push入栈，需要增加栈，插入到指令首位，
+  - 生成指令 instrs.insert(0, ('pad_stack', need_stack))
+
 处理流程：
-- 只处理apply节点
-- apply节点且input不为常量，或者input为return，partial，switch，make_tuple之一，进行切分
-- 切分点集，保存到splits列表
+- 将graph.parameter倒序后，进行压栈操作
+- 切分后的graph（只包含apply节点），如果是list，建立运行资源和环境，获取 run, input, output
+  - input，组装ref索引，生成args
+  - run, 组装指令 add_instr('external', run, args)
+  - output, push压栈
+- 切换后的graph，如果是apply节点
+  - 如果输入是常量，生成 return，partial，switch，tuple 指令 
+  - 如果输入不是常量，节点是Graph输出，生成 tailcall 指令，其他则 生成 call 指令
+- 如果需要增加栈，生成 pad_stack 指令，插入到首位，完成指令转换
 
-### link
-完成指令序列的链接
-
+### OptimizeInstrs
 ```python
-    step_link = LinkInstrs.partial()
+class OptimizeInstrs(PipelineStep):
+    """Run peephole optimizations.
+
+    Inputs:         
+        uinstrs: List of unlinked instructions
+
+    Outputs:
+        uinstrs: List of unlinked instructions
+    """
 ```
+暂未实现
 
-### LinkInstrs
+### step_link
 ```python
+step_link = LinkInstrs.partial()
+
 class LinkInstrs(PipelineStep):
     """Link unlinked instructions.
 
@@ -155,13 +187,29 @@ class LinkInstrs(PipelineStep):
         return {'instrs': uinstrs}
 ```
 处理流程：
-- 依次遍历uinstrs指令序列
-- 若第一个指令为"push_graph"，则将随后一个指令替换为"push"及mapping中对应指令
-- 遍历完成后实现指令链接
+- 依次遍历uinstrs指令序列，将push_graph指令，替换为push指令及mapping中对应参数
 
-### export
+### step_export
 生成可调用的指令集，并运行
 
 ```python
-    step_export = VMExporter.partial()
+step_export = VMExporter.partial()
+
+class VMExporter(PipelineStep):
+    """Make a callable out of instructions.
+
+    Inputs:
+        instrs: instruction list
+
+    Outputs:
+        output: callable
+    """
+
+    def step(self, instrs):
+        """Make a callable."""
+        return {'output': FinalVM(instrs)}
 ```
+
+## nnvm compile静态分析
+![静态图](image/myia-nnvm-flow.png)
+- step_wrap_primitives: Graph封装
