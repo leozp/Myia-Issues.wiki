@@ -27,8 +27,13 @@ standard_pipeline = PipelineDefinition(
 
 ## Pipeline Compile静态分析
 ![静态图](image/myia-compile-flow.png)
+- step_wrap_primitives: Graph封装
+- step_compile: 编译成指令集
+- step_link: 链接子图
+- step_export: 生成可调用VM
+- step_wrap: 调用并封装为输出所需类型
 
-# wrap_primitives
+## wrap_primitives
 > Pipeline step to wrap primitives in non-call positions into graphs.
 
 在trainsforms.py中定义。
