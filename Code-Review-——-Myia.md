@@ -253,6 +253,44 @@ def step_wrap(self,
 - 6. Pipeline运行过程，通过step_wrap接口(9)，调用FinalVM模块的eval方法(7)，运行指令
 - 7. FinalVM模块的eval运行指令过程中，调用NNVMRunner的call方法，完成每个算子运行，返回输出完成整个运行流程
 
+## 代码实例
+```python
+def f1(x, y):
+    def f(xs, ys):
+        return array_map(scalar_add, xs, ys)
+    # return asscalar(array_reduce(scalar_add, f(x[:], y[:]), ()))
+    return asscalar(array_reduce(scalar_add, f(x, y), ()))
+
+@myia
+def main(x, y):
+    dfdx = grad(f1)(x, y)
+    return dfdx
+```
+
+- 编译前Graph：
+```
+_parameter8 (4852717832) = {NoneType} None
+_apply9 (4853043944) = {NoneType} None
+_apply10 (4853045568) = {NoneType} None
+_constant5 (4852372088) = {NoneType} None
+_apply11 (4852558424) = {NoneType} None
+_constant:1.0 (4852253752) = {NoneType} None
+_constant:scalar_to_array (4852254032) = {NoneType} None
+_constant:distribute (4852372872) = {NoneType} None
+_constant:return (4852373880) = {NoneType} None
+_parameter12 (4853046296) = {NoneType} None
+__len__ = {int} 10
+```
+
+- 编译后指令
+```
+{'uinstrs': [
+    ('pad_stack', 1), 
+    ('external', <myia.compile.nnvm.NNVMRunner object at 0x1207689b0>, []), 
+    ('return', -1, 3)
+]}
+```
+
 ## 对后端的述求
 - 1. Myia在编译过程中，将Graph的条件、调用等分支进行切分后，转换为指令集，指令集中包换控制流；
 - 2. Myia在指令运行时，通过VM实现控制指令的相关操作，相关指令有
