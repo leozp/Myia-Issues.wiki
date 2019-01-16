@@ -25,7 +25,7 @@ standard_pipeline = PipelineDefinition(
 )
 ```
 
-## Pipeline Compile静态分析
+## Pipeline compile静态分析
 ![静态图](image/myia-compile-flow.png)
 - step_wrap_primitives: Graph封装
 - step_compile: 编译成指令集
@@ -33,12 +33,7 @@ standard_pipeline = PipelineDefinition(
 - step_export: 生成可调用VM
 - step_wrap: 调用并封装为输出所需类型
 
-## wrap_primitives
-> Pipeline step to wrap primitives in non-call positions into graphs.
-
-在trainsforms.py中定义。
-从处理过程上看类似于剪枝，将Graph中与结果计算无关的constant node进行封装，使其无法调用
-
+## step_wrap_primitives
 ```python
     step_wrap_primitives = WrapPrimitives.partial()
     
@@ -48,14 +43,11 @@ standard_pipeline = PipelineDefinition(
     Outputs:
         graph: The transformed graph
 ```
-
-- 功能：独立功能模块 WrapPrimitives
+在”/compile/transform.py“文件中，由独立模块 WrapPrimitives 实现其功能。
+- 功能：从处理过程上看类似于剪枝，将Graph中与结果计算无关的constant node进行封装，使其无法调用。
 - 流程：遍历常量Node，将使用常量Node的Graph进行封装，并set_edge设置
 
-
-### compile
-将图集转换为指令列表
-
+## step_compile
 ```python
     step_compile = CompileGraphs.partial(linear_impl='nnvm', target='cpu', dev_id=0)
 
@@ -67,8 +59,13 @@ standard_pipeline = PipelineDefinition(
         uinstrs: list of unlinked instructions for all the graphs in
                  the cluster, starting with the passed-in graph.
 ```
+功能：将Graph转换为指令集
+流程：编译操作具体过程
+- 1、SplitGraph 将图切分为线性和控制流
+- 2、CompileGraph 将切分后的图转换为线性指令序列
+- 3、OptimizeInstrs 进行指令优化，目前暂未实现
 
-graph_transform转换具体参数和操作配置如下，原形实现中调用TVM进行图编译。
+编译参数操作如下：
 ```python
     graph_transform = PipelineDefinition(
         resources=dict(
@@ -83,11 +80,12 @@ graph_transform转换具体参数和操作配置如下，原形实现中调用TV
         )
     )
 ```
+- 支持 debug 和 nnvm 两种模式
+- nnvm 模式可选取 CPU 和 GPU
 
-编译操作过程：
-- 1、SplitGraph 将图切分为线性部分和控制流
-- 2、CompileGraph 将切分后的图转换为线性指令序列
-- 3、OptimizeInstrs 进行指令优化，目前暂未实现
+## nnvm compile静态分析
+![静态图](image/myia-nnvm-flow.png)
+- step_wrap_primitives: Graph封装
 
 ### SplitGraph
 ```python
@@ -121,6 +119,11 @@ class CompileGraph(PipelineStep):
 
     """
 ```
+处理流程：
+- 只处理apply节点
+- apply节点且input不为常量，或者input为return，partial，switch，make_tuple之一，进行切分
+- 切分点集，保存到splits列表
+
 ### link
 完成指令序列的链接
 
