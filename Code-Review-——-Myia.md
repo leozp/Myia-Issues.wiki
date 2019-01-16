@@ -1,6 +1,7 @@
-## Pipeline 流程分析
+# Pipeline 流程分析
 在”/pipeline/standard.py“文件中，定义了具体操作流程。
 
+## Pipeline定义
 ```python
 standard_pipeline = PipelineDefinition(
     resources=standard_resources,
@@ -24,10 +25,10 @@ standard_pipeline = PipelineDefinition(
 )
 ```
 
+## Pipeline Compile静态分析
+![静态图](image/myia-compile-flow.png)
 
-![]()
-
-## wrap_primitives
+# wrap_primitives
 > Pipeline step to wrap primitives in non-call positions into graphs.
 
 在trainsforms.py中定义。
