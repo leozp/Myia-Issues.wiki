@@ -250,8 +250,8 @@ def step_wrap(self,
 - 3. NNVMConvertor完成资源和环境配置后，关联NNVMRunner并进行初始化(3)，完成指令编译(4)
 - 4. Pipeline链接过程，通过step_link接口(5)，完成常量子图与指令的链接
 - 5. Pipeline输出过程，通过step_export接口(6)，调用VMExport模块，并初始化FinalVM模块(7)，完成指令输出(8)
-- 6. Pipeline运行过程，通过step_wrap接口(9)，调用FinalVM模块的eval方法(7)，运行指令
-- 7. FinalVM模块的eval运行指令过程中，调用NNVMRunner的call方法，完成每个算子运行，返回输出完成整个运行流程
+- 6. Pipeline运行过程，通过step_wrap接口(9)，调用FinalVM模块的eval方法(10)，运行指令
+- 7. FinalVM模块的eval运行指令过程中，调用NNVMRunner的call方法(11)，完成每个算子运行，返回输出(12)完成整个运行流程
 
 ## 代码实例
 ```python
