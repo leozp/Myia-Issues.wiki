@@ -1,6 +1,6 @@
 ## 8. Compile and NNVM Flow
 
-## Compile 及 NNVM对接 静态分析
+## 8.1 Compile 流程分析
 ![静态图](image/myia-compile-flow.png)
 - 整体流程分为以下5步:
 - 1. step_wrap_primitives: 将Graph与结果无关的常量节点进行封装
@@ -9,7 +9,7 @@
 - 4. step_export: 生成可调用的VM环境，并初始化相关配置
 - 5. step_wrap: 调用VM的eval方法，通过NNvmRunner运行计算，并将输出封装为所需类型返回
 
-## step_wrap_primitives
+### step_wrap_primitives
 ```python
     step_wrap_primitives = WrapPrimitives.partial()
     
@@ -23,7 +23,7 @@
 - 功能：从处理过程上看类似于剪枝，将Graph中与结果计算无关的constant node进行封装，使其无法调用。
 - 流程：遍历所有节点，如果本身是常量而输入不是常量的节点，将其转换为常量节点进行封装，并通过set_edge替换节点。
 
-## step_compile
+### step_compile
 ```python
     step_compile = CompileGraphs.partial(linear_impl='nnvm', target='cpu', dev_id=0)
 
@@ -207,7 +207,7 @@ def step_wrap(self,
 - 2. 通过调用方式，res = fn(*args)，触发运行调用 FinalVM的eval方法 
 - 3. 调用 convert_result 将返回结果转换为源环境所需类型后返回
 
-## NNVM调用流程分析
+## 8.2 NNVM调用流程分析
 结合代码分析NNVM调用流程和各模块的功能
 
 ### 代码实例
@@ -248,13 +248,14 @@ __len__ = {int} 10
 ]}
 ```
 
-### NNVM调用流程静态图分析
+### NNVM调用关系
 ![静态图](image/myia-nnvm-flow.png)
 - 功能模块主要为 NNVMConvertor，NNVMRunner两个功能模块
 - 涉及流程:
-- step_compile: 编译过程中，注册实际运行的环境，若为nnvm则注册NNVMConvertor，debug则注册debug_convert
+- step_compile: 编译过程中，注册实际运行的环境，nnvm则注册NNVMConvertor
 - step_export: 输出过程中，初始化FinalVM 和 NNVMRunner
 - step_wrap: 运行过程中，调用FinalVM的eval函数，调用NNVMRunner的call运行过程
+- 若为debug模式，则注册debug_convert，并调用VM模块运行
 
 ### NNVMConvertor模块
 - 功能: 将Myia Apply算子映射到nnvm对应的实现
@@ -274,7 +275,7 @@ __len__ = {int} 10
 - 2. 执行操作: self.mod.run()
 - 3. 获取输出: mod.get_output(out)
 
-### NNVM调用流程静态图分析
+### NNVM调用交互流程分析
 ![动态图](image/myia-compile-execute-flow.png)
 - 1. Pipeline编程过程，通过step_compile接口(1)，调用CompileGraph模块
 - 2. CompileGraph模块运行时，通过注册的NNVMConvertor模块，调用convert方法(2)
@@ -284,10 +285,13 @@ __len__ = {int} 10
 - 6. Pipeline运行过程，通过step_wrap接口(9)，调用FinalVM模块的eval方法(10)，运行指令
 - 7. FinalVM模块的eval运行指令过程中，调用NNVMRunner的call方法(11)，完成每个算子运行，返回输出(12)完成整个运行流程
 
-- 关键处理部分
+### 关键处理部分
 - 1. 将函数式图转换为计算图形式
-  - 生成算子的输入 
+  - 处理常量和参数，生成算子的输入
+  - 逐个apply节点将函数，转换为nnvm映射算子
+  - 生成算子的输出
 ```python
+# inputs
 def ref(self, n):
     """Resolve a reference to a node."""
 
@@ -303,9 +307,8 @@ def ref(self, n):
         self.input_names.append(name)
         setn(name, n)
     return self.eqv[n]
-```
-  - 逐个apply节点将函数，转换为nnvm映射算子
-```python
+
+# mapping nnvm op
 for n in lst:
     assert n.is_apply()
     assert n.inputs[0].is_constant(Primitive)
@@ -315,10 +318,9 @@ for n in lst:
         self.eqv[n] = conv(self, *n.inputs[1:])
     else:
         raise NotImplementedError(fn)
-```
-  - 生成算子的输出
-```python
-    outputs = get_outputs(lst, lst[0].graph.manager.uses,set(self.eqv.keys()))
+
+#outputs
+outputs = get_outputs(lst, lst[0].graph.manager.uses,set(self.eqv.keys()))
 ```
 - 2. 调用NNVM进行运行
   - 运行指令，调用FinalVM模块的eval方法，其中inst_external指令出发运行
@@ -356,14 +358,15 @@ class NNVMRunner:
         return [o.asnumpy() for o in self._outs]
 ```
 
-## 对后端的述求
-- 1. Myia在编译过程中，将Graph的条件、调用等分支进行切分后，转换为指令集，指令集中包换控制流；
-- 2. Myia在指令运行时，通过VM实现控制指令的相关操作，相关指令有
+## 8.3 Compile 及 NNVM 核心操作
+### 具体操作
+- 1. 编译前，Myia生成的Graph图中，apply节点存在return、call、switch等控制流操作
+- 2. 编译过程中，将Graph的分支和控制流进行切分，转换为指令集；
+- 3. 编译过程中，完成函数式Apply节点到计算图的转换，计算图算子list转换为external指令；
+- 4. 在指令运行时，通过FinalVM实现控制指令的相关操作，相关指令有
   - call, tailcall, return, partial, switch, tuple, pad_stack, external 
-- 3. Myia在指令运行时，external指令，会调用NNVMRunner实现算子运行。
-- 述求：
-  - 1. Myia输出图中，包含有控制流操作
-  - 2. Myia控制流操作，需要GE支持
-  - 3. 输出Myia依赖的nnvm算子列表
-  - 4. 调试debug模式是否需要支持？
+- 5. 在指令运行时，external指令，会调用NNVMRunner实现算子运行。
 
+### Myia对接后端需求
+  - 1. Myia输出图中，计算包含有控制流操作，需要算子支持
+  - 2. 考虑设计Myia转换模块，将Myia图转换为对应的计算图
