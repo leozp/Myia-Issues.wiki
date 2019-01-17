@@ -1,6 +1,6 @@
 ## 8. Compile and NNVM Flow
 
-## 8.1 Compile 流程分析
+## 8.1 Compile 及 运行流程分析
 ![静态图](image/myia-compile-flow.png)
 - 整体流程分为以下5步:
 - 1. step_wrap_primitives: 将Graph与结果无关的常量节点进行封装
